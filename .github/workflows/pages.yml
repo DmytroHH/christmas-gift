@@ -32,8 +32,51 @@ jobs:
             if [ -f "$f" ]; then cp "$f" _site/; fi
           done
 
+      - name: Enable Pages if needed
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - << 'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ["GH_TOKEN"]
+          url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/pages"
+          payloads = [
+              {"build_type": "workflow"},
+              {"build_type": "legacy", "source": {"branch": "main", "path": "/"}},
+          ]
+          for payload in payloads:
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode(),
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "christmas-gift-pages",
+                  },
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(req) as res:
+                      body = json.loads(res.read().decode())
+                      print("pages_create_status", res.status, "build_type", body.get("build_type"), "html_url", body.get("html_url"))
+                      break
+              except urllib.error.HTTPError as err:
+                  raw = err.read().decode()
+                  try:
+                      message = json.loads(raw).get("message")
+                  except Exception:
+                      message = raw[:180]
+                  print("pages_create_status", err.code, "payload", payload.get("build_type"), "message", message)
+                  if err.code in (409, 422):
+                      break
+          PY
+
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
